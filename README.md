@@ -1,185 +1,219 @@
 # Sheet Music Scanner Using CRNN & YOLO
 
-## Introduction
-A deep learning-based sheet music scanning and recognition system that converts sheet music images into playable music files.
-This project  uses YOLO to detect the staff lines of each sheet music and CRNN to detect the information on the sheet music. 
+A deep learning system that converts sheet music images and PDFs into playable music.
+YOLOv8 detects each staff on the page, a CRNN recognizes the musical symbols on every staff,
+and the predicted symbols are converted into an MEI/MIDI file.
+
+This is a team project from the Machine Learning course (Fall 2024) at National Tsing Hua University.
+
+📄 **Report:** [Sheet Music Scanner Using CRNN and YOLO (PDF)](report/Sheet_Music_Scanner_Report.pdf)
+
+## Highlights
+
+- **92.47% sequence accuracy** and **0.89% symbol error rate (SER)** for CRNN symbol recognition with semantic labeling
+- Recognizes notes, rests, accidentals, clefs, key signatures, time signatures, and bar lines in monophonic and polyphonic music
+- Trained on **87,678** automatically labeled image–label pairs generated from MuseScore scores
+- Training with Gaussian-noise augmentation lowers SER on noisy images from 65.39% to 0.89%
+- YOLOv8n staff detection reaches 87.5% average confidence (average IoU 0.353)
+
+## Pipeline
+
+```
+Score image / PDF
+   │
+   ▼
+YOLOv8 staff detection ──► one cropped image per staff
+   │
+   ▼
+CRNN symbol recognition ──► semantic label sequence
+   │
+   ▼
+Label-to-MEI conversion ──► MEI / MIDI music file
+```
+
+## Team
+
+| Member | Contribution |
+| --- | --- |
+| Liang-Yu Cheng | CRNN model training, preprocessing templates, YOLO evaluation, postprocessing for music generation |
+| Po-Chen Liu | MusicXML measure splitting, music-theory consulting, evaluation of generated music |
+| Chi-Yu Hsieh | YOLO research and implementation |
+| Yun-En Chung | Image cropping fixes, data preprocessing, final presentation |
+| Chun-Hung Wu | Measure splitting and image cropping fixes, data preprocessing, CRNN evaluation |
+| **Chi-Lun Chen** | **Developed the automated labeling program for the CRNN dataset** |
+
+All members collected the dataset and worked on the proposal and video presentation.
+
+> This repository is a fork of the team's original repository, maintained by Chi-Lun Chen with the final report added.
+
+---
 
 ## Environment Setup
+
 ### Installation
 
 ```bash
-# Clone the repository
-git clone https://github.com/joey11121/sheet-music-scanner.git
+git clone https://github.com/benjamin9328/sheet-music-scanner.git
+cd sheet-music-scanner
 ```
-### WSL & PyTorch Setup
-We conducted our experiment mostly on WSL Ubuntu20.04. We used PyTorch. Here is a note for the setup of WSL and PyTorch. 
-https://www.notion.so/12c40750f6e180789d30d0e918050818
-### Package Dependency
-The project requires two separate Conda environments for CRNN and YOLO models. For CRNN model training and data preprocessing, create an environment with Python 3.10 and install dependencies from `crnn_requirements.txt`. For YOLO model training, create a separate environment with Python 3.8 and install dependencies from `yolo_requirements.txt`. Use the following commands:
+
+### WSL & PyTorch
+We ran our experiments mostly on WSL Ubuntu 20.04 with PyTorch.
+Setup notes: https://www.notion.so/12c40750f6e180789d30d0e918050818
+
+### Package Dependencies
+The project uses two separate Conda environments: Python 3.10 for CRNN training and data preprocessing, and Python 3.8 for YOLO training.
 
 ```bash
-# CRNN Environment
+# CRNN environment
 conda create -n crnn_torch python=3.10
 conda activate crnn_torch
 pip install -r crnn_requirements.txt
 
-# YOLO Environment  
+# YOLO environment
 conda create -n yolo_env python=3.8
 conda activate yolo_env
 pip install -r yolo_requirements.txt
 ```
+
 ## Project Structure
+
 ```
 sheet-music-scanner/
-├── preprocess/          # Dataset generation scripts
-├── model_train/         # CRNN model training files
-├── postprocess/         # Music conversion utilities
-└── yolo_train/         # YOLO model training scripts
+├── preprocess/     # Dataset generation and labeling scripts
+├── model_train/    # CRNN training, evaluation, checkpoints, training records
+├── yolo_train/     # YOLO staff detection training and testing
+├── postprocess/    # Label-to-music conversion
+├── final_demo/     # End-to-end demo: image → labels → music
+└── report/         # Final report (PDF)
 ```
 
 ## Data Preprocessing
-The preprocess directory contains scripts for crnn dataset generation and labeling. Here is the procedure for creating your own dataset. 
+
+The `preprocess` directory contains the scripts that generate and label the CRNN dataset.
 
 ### Data Collection
-Create two folders for storing downloaded sheet music:
-pdf/: PDF format sheet music from Musescore
-mxl/: MXL format sheet music from Musescore
+Create two folders for the sheet music downloaded from MuseScore:
+- `pdf/`: scores in PDF format
+- `mxl/`: scores in MXL format
 
-### Data Processing Pipeline
-* split_measure.py: Splits sheet music into individual measures in .musicxml format
-* xml2pdf.py: Converts split measures from .musicxml to .pdf format
-* crop_image.py: Processes .pdf files to create standardized 128px height .png images
-* semantic.py: Generates labels for each image using split musicxml files, outputs .semantic files
-* package.py: Organizes the dataset by creating folders where each folder contains one image file along with its corresponding label file
-* addnoise.py: Add the noise to the dataset 
+### Processing Pipeline
+- `split_measure.py`: splits each score into individual measures in `.musicxml` format
+- `xml2pdf.py`: converts the split measures from `.musicxml` to `.pdf`
+- `crop_image.py`: converts the `.pdf` files into standardized 128-pixel-high `.png` images
+- `semantic.py`: generates a `.semantic` label file for each image from the split MusicXML files
+- `package.py`: organizes the dataset so that each folder holds one image and its label file
+- `addnoise.py`: adds Gaussian noise to the images for data augmentation
 
-You will get all of the .png files and the label files, and you have to put each of them into the same folder. Each folder should contain a single image and its corresponding label file. Finally, remember to create a dataset folder and move all of the folders with image and the label file to the dataset folder. You can run the addnoise.py to add the noise on the image dataset. 
-To access our example dataset, you can follow the link here.
-https://drive.google.com/file/d/1RUyaMTYw3pbHBUAPmGhC7juB5oL9XsM0/view?usp=drive_link
+Put all image folders into a single dataset folder. Optionally, run `addnoise.py` to create the noisy dataset.
 
+Example dataset: https://drive.google.com/file/d/1RUyaMTYw3pbHBUAPmGhC7juB5oL9XsM0/view?usp=drive_link
 
 ## YOLO Model Training
 
-The `yolo_train` directory contains YOLO model implementation for staff detection. Below is the directory structure
+The `yolo_train` directory contains the YOLO staff detector.
+
 ```
 yolo_train/
-├── data.yaml       # Dataset configuration
-├── Staff_detector.py       # StaffDetection Class
-├── yolo_train.py         # Dataset configuration
-├── yolo_test.py          # Model evaluation
-└── yolo_crop.py          # Bounding Box Evaluation
+├── data.yaml           # Dataset configuration
+├── staff_detector.py   # StaffDetection class
+├── yolo_train.py       # Training script
+├── yolo_test.py        # Evaluation on the test set
+└── yolo_crop.py        # Staff cropping and bounding-box evaluation
 ```
-#### Setup
-1. Prepare dataset in YOLO format. Our dataset is created using Roboflow, a website tool for YOLO annotation.
-Link for our YOLO dataset: https://app.roboflow.com/final-project-51vom/final-project-8fk6m/models
-Link for our YOLO dataset in Google drive: https://drive.google.com/drive/folders/1-Ix5zgGv9lMFO_YDPh75hWNG5DOYiHCm?usp=sharing
-You can create your own YOLO dataset in this website as well 
-2. After you annnotate, please include `data.yaml` configuration and the dataset in the directory:
+
+### Setup
+1. Prepare the dataset in YOLO format. We annotated ours with Roboflow.
+   - Roboflow project: https://app.roboflow.com/final-project-51vom/final-project-8fk6m/models
+   - Google Drive copy: https://drive.google.com/drive/folders/1-Ix5zgGv9lMFO_YDPh75hWNG5DOYiHCm?usp=sharing
+2. Place the dataset under `yolo_train/` and configure `data.yaml`:
+
 ```yaml
 path: /path/to/dataset  # Dataset root directory
-train: train/images     # Train images directory
-val: val/images         # Validation images directory
-test: test/images       # Test images directory
+train: train/images     # Training images
+val: val/images         # Validation images
+test: test/images       # Test images
 
 names:
-  0: staff_line         # Class names
+  0: staff_line         # Class name
 ```
 
-The dataset should be placed under the yolo_train directory. 
-
-#### Training
+### Training
 ```bash
 python yolo_train.py
 ```
 
-#### Testing
+### Testing
 ```bash
-# Test on single image
-python yolo_crop.py --image_path /path/to/image.jpg
+# Test on a single image (set model_path and image_path in yolo_crop.py first)
+python yolo_crop.py
 
-# Evaluate on test set
+# Evaluate on the test set
 python yolo_test.py
 ```
 
-
-
-
 ## CRNN Model Training
-The `model_train` directory includes CRNN (Convolutional Recurrent Neural Network) implementation. Below is the directory structure:
+
+The `model_train` directory contains the CRNN implementation.
+
 ```
 model_train/
-├── train_crnn_semantic.py # Train the crnn model with semantic labeling as we have done. 
-├── train_crnn_agnostic.py # Train the crnn model with agnostic labeling as we have done. 
-├── test_agnostic.py # Train the crnn model with agnostic labeling as we have done. 
-├── semantic_test.py # Evaluate the model by the semantic labeling scheme with SER. 
-├── checkpoints # The folder for saving model checkpoints
-├── training_progress # Save the training records
-
+├── train_crnn_semantic.py   # Train the CRNN with semantic labeling
+├── train_crnn_agnostic.py   # Train the CRNN with agnostic labeling
+├── semantic_test.py         # Evaluate the semantic model (SER and sequence accuracy)
+├── test_agnostic.py         # Evaluate the agnostic model
+├── checkpoints/             # Model checkpoints
+└── training_progress/       # Training records and plots
 ```
-Run the train_crnn_semantic.py with your own dataset and parameters by the following shell command:
-```bash
-# Set environment variables
-export DATA_PATH=/path/to/dataset
 
-# Run training with custom parameters
-python train_crnn.py \
-    --data_dir $DATA_PATH \
-    --num_epochs 200 \
-    --batch_size 48 \
-    --patience 25 \
-    --device cuda
-```
-The file will split the dataset into training, valid, and test. The data list will be saved in the dataset_splits_{datetime}.txt. It helps user to identify the test dataset in the evaluation stage. To evaluate the CRNN model after training: 
+To train with your own dataset, set `data_dir` at the bottom of `train_crnn_semantic.py` (default: `../primus`) and run:
+
 ```bash
-# Remeber to change the file name of the dataset_split_{datetime}.txt, model checkpoint, and the directory of your testdataset. 
+python train_crnn_semantic.py
+```
+
+Training hyperparameters (epochs, batch size, early-stopping patience, learning rate) are set in `train_model()` in the same file. The script uses CUDA when it is available.
+
+The script splits the dataset into training, validation, and test sets and saves the split in `dataset_splits_{datetime}.txt`, so the same test set can be used for evaluation. To evaluate the trained model:
+
+```bash
+# Update the split file name, checkpoint path, and test dataset directory in the script first
 python semantic_test.py
 ```
 
-#### Parameters
-* `--data_dir`: Path to dataset directory
-* `--num_epochs`: Number of training epochs (default: 200)
-* `--batch_size`: Batch size for training (default: 48)
-* `--patience`: Early stopping patience (default: 25)
-* `--device`: Training device ('cuda' or 'cpu')
-
-
-
-
-
 ## Postprocessing
-The `postprocess` directory contains utilities for converting model outputs to music. 
-If you want to convert the label to the music file(.mei). You can run the following command. 
+
+The `postprocess` directory converts the predicted labels into a music file (`.mei`):
 
 ```bash
 python semantic2mei.py [--input_dir DIR] [--output_dir DIR] [--bpm TEMPO] [--num_parts PARTS]
 ```
 
-Default values:
-- input_dir: 'stave_semantic_results', the result of each staff line generated by CRNN
-- output_dir: 'midi_results', for storing .mei
-- bpm: 120.0
-- num_parts: 1, set the number of voice part 
+Defaults:
+- `input_dir`: `stave_semantic_results` (CRNN results for each staff)
+- `output_dir`: `midi_results`
+- `bpm`: 120.0
+- `num_parts`: 1 (number of voice parts)
 
-Example usage:
+Example:
 ```bash
 python semantic2mei.py --bpm 140 --num_parts 4
 ```
 
-## User Usage Simulation
-The user may want to use the image to transform it to music. The directory final_demo contains all of the files to achieve the task. 
-1. use the yolo_crop.py to crop the image
-2. Use the score_yolo_crnn.py to get the label. It will iterate through the cropped imagse of the input image and get all the label from all of the stafflines from the image. 
-3. use semantic2mei.py to get the music
+## End-to-End Demo
 
-Example usage:
+The `final_demo` directory runs the full pipeline on a score image:
+
+1. `yolo_crop.py` detects and crops each staff.
+2. `score_yolo_crnn.py` runs the CRNN on every cropped staff and collects the labels.
+3. `semantic2mei.py` converts the labels into music.
+
 ```bash
-python yolo_crop.py --image [--input_image PATH]
+python yolo_crop.py --image PATH
 python score_yolo_crnn.py
 python semantic2mei.py [--input_dir DIR] [--output_dir DIR] [--bpm TEMPO] [--num_parts PARTS]
 ```
 
 ## Contact
-- Liang-Yu, Cheng
-- joey60209@gmail.com
-- Project Link: [https://github.com/joey11121/2024ML28_finalproject.git](https://github.com/joey11121/2024ML28_finalproject.git)
 
+Chi-Lun Chen — chilunchen28`gmail.com
