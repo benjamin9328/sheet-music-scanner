@@ -216,4 +216,4 @@ python semantic2mei.py [--input_dir DIR] [--output_dir DIR] [--bpm TEMPO] [--num
 
 ## Contact
 
-Chi-Lun Chen — chilunchen28`gmail.com
+Chi-Lun Chen — chilunchen28@gmail.com
